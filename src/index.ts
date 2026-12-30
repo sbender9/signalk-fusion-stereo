@@ -351,6 +351,9 @@ module.exports = function (app: any) {
       statusCode: 200
     }
 
+    const hasCurrentSource = () =>
+      !!app.getSelfPath(`${prefix}.output.zone1.source`)?.value
+
     ZONES.forEach((zone) => {
       app.registerPutHandler(
         self,
@@ -435,6 +438,9 @@ module.exports = function (app: any) {
       self,
       prefix + '.play',
       (_context: string, _path: string, _value: any, _cb: any) => {
+        if (!hasCurrentSource())
+          return { ...error, message: 'no current source' }
+
         sendCommand(deviceid, {
           action: 'play',
           device: prefix
@@ -451,6 +457,9 @@ module.exports = function (app: any) {
 
         if (!state || state.value === undefined)
           return { ...error, message: 'no current playbackState' }
+
+        if (!hasCurrentSource())
+          return { ...error, message: 'no current source' }
 
         sendCommand(deviceid, {
           action: state.value == true ? 'pause' : 'play',
@@ -481,6 +490,9 @@ module.exports = function (app: any) {
       self,
       prefix + '.pause',
       (_context: string, _path: string, _value: any, _cb: any) => {
+        if (!hasCurrentSource())
+          return { ...error, message: 'no current source' }
+
         sendCommand(deviceid, {
           action: 'pause',
           device: prefix
@@ -493,6 +505,9 @@ module.exports = function (app: any) {
       self,
       prefix + '.prev',
       (_context: string, _path: string, _value: any, _cb: any) => {
+        if (!hasCurrentSource())
+          return { ...error, message: 'no current source' }
+
         sendCommand(deviceid, {
           action: 'prev',
           device: prefix
@@ -505,6 +520,9 @@ module.exports = function (app: any) {
       self,
       prefix + '.next',
       (_context: string, _path: string, _value: any, _cb: any) => {
+        if (!hasCurrentSource())
+          return { ...error, message: 'no current source' }
+
         sendCommand(deviceid, {
           action: 'next',
           device: prefix
@@ -636,10 +654,13 @@ module.exports = function (app: any) {
       update.values.forEach((pv: any) => {
         if (pv.path === `${default_device}.output.zone1.source`) {
           currentSource = pv.value
-          sendDelta(
-            `${default_device}.source`,
-            app.getSelfPath(`${currentSource}.name`).value
-          )
+          // the source can be reported before its name is known
+          const name = app.getSelfPath(`${currentSource}.name`)?.value
+          if (name !== undefined) {
+            sendDelta(`${default_device}.source`, name)
+          }
+        } else if (currentSource && pv.path === `${currentSource}.name`) {
+          sendDelta(`${default_device}.source`, pv.value)
         }
 
         if (pv.path.startsWith(`${default_device}.output.zone`)) {
@@ -1058,15 +1079,15 @@ module.exports = function (app: any) {
 
         //app.debug('sidPath: %s cur_source_id %s', sidPath, cur_source_id)
 
+        if (!cur_source_id) {
+          app.debug('no current source')
+          return
+        }
+
         cur_source_id = cur_source_id.substring((path + '.avsource.').length)
         const sources = app.getSelfPath(path + '.avsource')
         //app.debug('sources: %j cur_source_id: %s', sources, cur_source_id)
-        if (
-          typeof cur_source_id != 'undefined' &&
-          typeof sources != 'undefined'
-        ) {
-          currentSource = sources[cur_source_id]['name']['value']
-        }
+        currentSource = sources?.[cur_source_id]?.name?.value
       }
 
       const n2k_msg = getN2KCommand(
